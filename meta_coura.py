@@ -499,7 +499,7 @@ def _ensure_parent(path):
 
 
 def _read_header(path):
-    fd_flags = os.O_RDONLY
+    fd_flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
     if hasattr(os, "O_NOFOLLOW"):
         fd_flags |= os.O_NOFOLLOW
     try:
@@ -972,7 +972,7 @@ def _write_new(path, material):
     if path.exists() or path.is_symlink():
         raise Rejected("Refusing to overwrite a key file")
     _ensure_parent(path)
-    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
     with _private_umask():
@@ -990,7 +990,7 @@ def _read_key(path):
     path = Path(path)
     if path.is_symlink():
         raise Rejected("Key path must be a regular file")
-    flags = os.O_RDONLY
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
     try:

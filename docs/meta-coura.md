@@ -346,5 +346,7 @@ real Coura command route as well as the direct Python API.
   that carrier, and it does not authenticate the event.
 - No shell, model, tool, or path is selected from payload text. The host
   account can still do those things on its own.
-- Key files are raw 32-byte values, mode `0600` when this module creates them.
+- Key files are raw 32-byte values. On POSIX, the module creates them with
+  mode `0600`. On Windows, access follows the host filesystem's ACLs, which
+  the operator is responsible for configuring.
   Overwrite is refused. Recovery is not implemented.

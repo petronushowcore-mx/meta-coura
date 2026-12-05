@@ -13,6 +13,7 @@ import time
 import uuid
 from contextlib import closing
 from pathlib import Path
+from unittest import SkipTest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -869,6 +870,37 @@ def test_cli_send_output_failure_retains_receipt():
                 require(report["delivery_receipt"] == expected, (report, expected))
 
 
+def test_raw_key_write_preserves_all_bytes():
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "delegate.key"
+        material = bytes(range(32))
+        meta_coura._write_new(path, material)
+        require(path.read_bytes() == material, "RAW_KEY_WRITE_PRESERVES_BYTES")
+
+
+def test_raw_key_read_preserves_all_bytes():
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "delegate.key"
+        material = bytes(range(32))
+        path.write_bytes(material)
+        require(meta_coura._read_key(path) == material, "RAW_KEY_READ_PRESERVES_BYTES")
+
+
+def test_sqlite_reopens_after_ordinary_commits():
+    with tempfile.TemporaryDirectory() as folder:
+        lab = Lab(folder)
+        initial = int.from_bytes(lab.store.read_bytes()[24:28], "big")
+        expected_counter = 26
+        commits = expected_counter - initial
+        require(0 < commits <= expected_counter, "SQLITE_COMMIT_FIXTURE_START")
+        for index in range(commits):
+            lab.receiver.receive(lab.sign(lab.body(text="note %d" % index)))
+        actual = int.from_bytes(lab.store.read_bytes()[24:28], "big")
+        require(actual == expected_counter, "SQLITE_COMMIT_FIXTURE_COUNTER")
+        receiver = meta_coura.Receiver(lab.store, lab.address, lab.targets, clock=lambda: INSTANT)
+        require(len(receiver.effects()) == commits, "SQLITE_COMMIT_COUNTER_REOPEN")
+
+
 def test_store_boundaries():
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -886,11 +918,6 @@ def test_store_boundaries():
         empty.write_bytes(b"")
         expect(lambda: meta_coura.Receiver(empty, "worker:writer"), "different database")
         require(empty.read_bytes() == b"", "empty file was initialized")
-        link = root / "link.sqlite"
-        target = root / "target.sqlite"
-        meta_coura.Receiver(target, "worker:writer", ["board"])
-        link.symlink_to(target)
-        expect(lambda: meta_coura.Receiver(link, "worker:writer", ["board"]), "regular file")
         quoted = Lab(root / "quoted", principal="o'brien")
         result = quoted.receive(quoted.sign(quoted.body(text="quote")))
         require(result["identity_check"]["principal"] == "o'brien", result)
@@ -907,6 +934,21 @@ def test_store_boundaries():
                                 "--private", str(key_private), "--public", str(key_public)],
                                cwd=str(ROOT), capture_output=True, timeout=20)
         require(again.returncode == 1, again.returncode)
+
+
+def test_store_symlink_is_refused():
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        link = root / "link.sqlite"
+        target = root / "target.sqlite"
+        meta_coura.Receiver(target, "worker:writer", ["board"])
+        try:
+            link.symlink_to(target)
+        except OSError as error:
+            if os.name == "nt" and getattr(error, "winerror", None) == 1314:
+                raise SkipTest("WinError 1314: this Windows account cannot create the test symlink") from error
+            raise
+        expect(lambda: meta_coura.Receiver(link, "worker:writer", ["board"]), "regular file")
 
 
 def test_base_without_optional_dependency():
@@ -1193,7 +1235,11 @@ CHECKS = (
     ("CLI_ACK_SEPARATE", test_cli_ack_is_transport_only),
     ("test_cli_send_exit_matches_transport_receipt", test_cli_send_exit_matches_transport_receipt),
     ("test_cli_send_output_failure_retains_receipt", test_cli_send_output_failure_retains_receipt),
+    ("RAW_KEY_WRITE_PRESERVES_BYTES", test_raw_key_write_preserves_all_bytes),
+    ("RAW_KEY_READ_PRESERVES_BYTES", test_raw_key_read_preserves_all_bytes),
+    ("SQLITE_COMMIT_COUNTER_REOPEN", test_sqlite_reopens_after_ordinary_commits),
     ("STORE_BOUNDARIES", test_store_boundaries),
+    ("STORE_SYMLINK_REFUSED", test_store_symlink_is_refused),
     ("BASE_WITHOUT_DEPENDENCY", test_base_without_optional_dependency),
     ("LEGACY_HOLDS_LOCKS", test_legacy_holds_and_locks),
     ("PURPOSE_BINDING", test_wrong_purpose_and_quote_roundtrip),
@@ -1205,16 +1251,21 @@ CHECKS = (
 def main():
     failed = False
     passed = 0
+    skipped = 0
     for name, function in CHECKS:
         try:
             function()
+        except SkipTest as error:
+            skipped += 1
+            print("SKIP %s: %s" % (name, error), flush=True)
         except Exception as error:
             failed = True
             print("FAIL %s: %s: %s" % (name, type(error).__name__, error), flush=True)
         else:
             passed += 1
             print("PASS %s" % name, flush=True)
-    print("meta-coura: %s/%s" % (passed, len(CHECKS)), flush=True)
+    print("meta-coura: %s/%s (%s skipped of %s declared)" %
+          (passed, len(CHECKS) - skipped, skipped, len(CHECKS)), flush=True)
     return 1 if failed else 0
 
 
