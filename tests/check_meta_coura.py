@@ -886,6 +886,14 @@ def test_raw_key_read_preserves_all_bytes():
         require(meta_coura._read_key(path) == material, "RAW_KEY_READ_PRESERVES_BYTES")
 
 
+def test_raw_key_read_preserves_crlf():
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "delegate.key"
+        material = bytes(range(14)) + b"\r\n" + bytes(range(16, 32))
+        path.write_bytes(material)
+        require(meta_coura._read_key(path) == material, "RAW_KEY_READ_PRESERVES_CRLF")
+
+
 def test_sqlite_reopens_after_ordinary_commits():
     with tempfile.TemporaryDirectory() as folder:
         lab = Lab(folder)
@@ -1237,6 +1245,7 @@ CHECKS = (
     ("test_cli_send_output_failure_retains_receipt", test_cli_send_output_failure_retains_receipt),
     ("RAW_KEY_WRITE_PRESERVES_BYTES", test_raw_key_write_preserves_all_bytes),
     ("RAW_KEY_READ_PRESERVES_BYTES", test_raw_key_read_preserves_all_bytes),
+    ("RAW_KEY_READ_PRESERVES_CRLF", test_raw_key_read_preserves_crlf),
     ("SQLITE_COMMIT_COUNTER_REOPEN", test_sqlite_reopens_after_ordinary_commits),
     ("STORE_BOUNDARIES", test_store_boundaries),
     ("STORE_SYMLINK_REFUSED", test_store_symlink_is_refused),
